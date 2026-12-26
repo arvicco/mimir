@@ -195,6 +195,47 @@ class TestPublishHealth < Minitest::Test
     end
   end
 
+  # ---- PRUNED leg-left-the-expected-set marker (additive) -----------------
+
+  # A fresh, complete LIVE line carrying ` PRUNED:...` earns `!` AND the
+  # bare `PRUNED` marker, even though age and n/m are healthy.
+  def test_pruned_marker_flags_and_surfaces_on_otherwise_healthy_line
+    Dir.mktmpdir do |dir|
+      path = write_status(dir, "PUB LIVE 38/38 keys 12:00 UTC PRUNED:gex:combined/IBIT\n", 37 * 60)
+      assert_equal 'PUB! 38/38 0:37 PRUNED',
+                   Ops::PublishHealth.line(path: path, now: NOW, interval_min: INTERVAL)
+    end
+  end
+
+  # Multiple pruned legs still collapse to one bare `PRUNED` token.
+  def test_pruned_marker_with_multiple_legs_shows_single_pruned
+    Dir.mktmpdir do |dir|
+      path = write_status(dir, "PUB LIVE 38/38 keys 12:00 UTC " \
+                               "PRUNED:gex:combined/IBIT,gex:combined/FBTC\n", 37 * 60)
+      assert_equal 'PUB! 38/38 0:37 PRUNED',
+                   Ops::PublishHealth.line(path: path, now: NOW, interval_min: INTERVAL)
+    end
+  end
+
+  # PRUNED rides last, after DEG.
+  def test_deg_and_pruned_compose_in_that_order
+    Dir.mktmpdir do |dir|
+      path = write_status(dir, "PUB LIVE 38/38 keys 12:00 UTC DEG:gex:combined " \
+                               "PRUNED:gex:combined/IBIT\n", 37 * 60)
+      assert_equal 'PUB! 38/38 0:37 DEG PRUNED',
+                   Ops::PublishHealth.line(path: path, now: NOW, interval_min: INTERVAL)
+    end
+  end
+
+  # PRUNED composes with DRY (a hand-edited or replayed line still renders).
+  def test_pruned_marker_composes_with_dry
+    Dir.mktmpdir do |dir|
+      path = write_status(dir, "PUB DRY 38/38 keys 07:00 UTC PRUNED:gex:combined/IBIT\n", 5 * 3600)
+      assert_equal 'PUB! DRY 38/38 5:00 PRUNED',
+                   Ops::PublishHealth.line(path: path, now: NOW, interval_min: INTERVAL)
+    end
+  end
+
   # ---- Error paths --------------------------------------------------------
 
   def test_missing_file_returns_error_line

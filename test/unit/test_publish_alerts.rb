@@ -99,9 +99,9 @@ class TestPublishAlerts < Minitest::Test
       @pushes = []
     end
 
-    def notify_transition(kind, state, message)
+    def notify_transition(kind, state, message, **kw)
       BTC::Ntfy.notify_transition(kind, state, message, now: @now,
-                                                        http: ->(_t, m) { @pushes << m })
+                                                        http: ->(_t, m) { @pushes << m }, **kw)
     end
   end
 
@@ -211,6 +211,67 @@ class TestPublishAlerts < Minitest::Test
     with_ntfy(topic: nil) do |n|
       deg_run(n, [])
       deg_run(n, ['vol:spread'])
+      assert_empty n.pushes
+      refute File.exist?(BTC::Ntfy.state_file), 'dormant mode writes nothing'
+    end
+  end
+
+  # ---- the 'deg_prune' one-shot kind: a leg left the expected set ---------
+
+  IBIT = { key: 'gex:combined', leg: 'IBIT', last_seen: '2026-11-20' }.freeze
+  FBTC = { key: 'gex:combined', leg: 'FBTC', last_seen: '2026-11-21' }.freeze
+
+  def prune_run(ntfy, events)
+    Publish::Alerts.dispatch({ envelopes: {}, old_keys: [], blind_tails: [], deg_pruned: events },
+                             ntfy: ntfy)
+    ntfy.pushes.reject { |m| m.include?('publish health') }
+  end
+
+  def test_prune_first_ever_event_pushes_without_arming
+    with_ntfy do |n|
+      assert_equal ['mimir: DEG-PRUNE gex:combined/IBIT: unseen ' \
+                    ">#{Publish::DegDetector::WINDOW_DAYS}d, left the expected set " \
+                    '(blocked upstream? delisted?)'], prune_run(n, [IBIT])
+    end
+  end
+
+  def test_prune_message_names_every_pruned_leg
+    with_ntfy do |n|
+      assert_match %r{DEG-PRUNE gex:combined/IBIT, gex:combined/FBTC: unseen},
+                   prune_run(n, [IBIT, FBTC]).last
+    end
+  end
+
+  def test_prune_run_without_events_does_not_dispatch_the_kind
+    n = FakeNtfy.new
+    Publish::Alerts.dispatch(summary.merge(deg_pruned: []), ntfy: n)
+    refute_includes n.calls.map(&:first), 'deg_prune'
+  end
+
+  def test_prune_has_no_heal_push_on_the_next_quiet_run
+    with_ntfy do |n|
+      prune_run(n, [IBIT])
+      assert_equal 1, prune_run(n, []).size
+    end
+  end
+
+  def test_prune_of_another_leg_later_pushes_again
+    with_ntfy do |n|
+      prune_run(n, [IBIT])
+      n.now = NOW + 3600
+      assert_equal 2, prune_run(n, [FBTC]).size
+    end
+  end
+
+  def test_prune_state_carries_the_last_seen_date
+    n = FakeNtfy.new
+    Publish::Alerts.dispatch(summary.merge(deg_pruned: [IBIT]), ntfy: n)
+    assert_equal 'gex:combined/IBIT@2026-11-20', n.calls.to_h { |k, s, _| [k, s] }['deg_prune']
+  end
+
+  def test_prune_dormant_without_topic
+    with_ntfy(topic: nil) do |n|
+      prune_run(n, [IBIT])
       assert_empty n.pushes
       refute File.exist?(BTC::Ntfy.state_file), 'dormant mode writes nothing'
     end

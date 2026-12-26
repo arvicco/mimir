@@ -630,6 +630,68 @@ class TestPublishPipeline < Minitest::Test
     assert_equal "PUB LIVE 38/38 keys 12:00 UTC\n", File.read(File.join(@dir, 'publish.status'))
   end
 
+  # -- PRUNED marker: a leg leaving the expected set is recorded once ------
+
+  # The seeded norm plus a 'GONE' leg last seen 19 days before NOW (past
+  # the detector's window), so the next LIVE run prunes it.
+  def seed_deg_state_with_gone_leg(streak = 0)
+    seed_deg_state(streak)
+    st = JSON.parse(File.read(deg_state_path))
+    st['keys']['gex:combined']['legs']['GONE'] = '2026-06-15'
+    File.write(deg_state_path, JSON.generate(st))
+  end
+
+  def test_status_line_marks_pruned_on_the_pruning_live_run
+    write_fresh_tails
+    seed_deg_state_with_gone_leg
+    capture_io { live_run(fixture_runner) }
+    assert_equal "PUB LIVE 38/38 keys 12:00 UTC PRUNED:gex:combined/GONE\n",
+                 File.read(File.join(@dir, 'publish.status'))
+  end
+
+  def test_prune_warns_one_line_naming_the_leg_and_window
+    write_fresh_tails
+    seed_deg_state_with_gone_leg
+    _, err = capture_io { live_run(fixture_runner) }
+    assert_includes err, "DEG-PRUNE: gex:combined/GONE unseen >#{Publish::DegDetector::WINDOW_DAYS}d, " \
+                         "leaving the expected set\n"
+  end
+
+  def test_pruned_rides_after_the_deg_marker
+    write_fresh_tails
+    seed_deg_state_with_gone_leg(5)
+    capture_io { live_run(venue_loss_runner) }
+    assert_equal "PUB LIVE 38/38 keys 12:00 UTC DEG:gex:combined PRUNED:gex:combined/GONE\n",
+                 File.read(File.join(@dir, 'publish.status'))
+  end
+
+  def test_pruned_marker_appears_for_one_run_only
+    write_fresh_tails
+    seed_deg_state_with_gone_leg
+    capture_io { live_run(fixture_runner) }
+    live_run(fixture_runner)
+    assert_equal "PUB LIVE 38/38 keys 12:00 UTC\n", File.read(File.join(@dir, 'publish.status'))
+  end
+
+  def test_summary_carries_the_prune_events
+    write_fresh_tails
+    seed_deg_state_with_gone_leg
+    s = nil
+    capture_io { s = live_run(fixture_runner) }
+    assert_equal [{ key: 'gex:combined', leg: 'GONE', last_seen: '2026-06-15' }], s[:deg_pruned]
+  end
+
+  def test_dry_run_never_marks_pruned
+    write_fresh_tails
+    seed_deg_state_with_gone_leg
+    _, err = capture_io do
+      Publish::Pipeline.run(now: NOW, source: 'testhost', dry_run: true,
+                            runner: fixture_runner, out_dir: out_dir, status_dir: @dir)
+    end
+    refute_includes File.read(File.join(@dir, 'publish.status')), 'PRUNED'
+    refute_includes err, 'DEG-PRUNE'
+  end
+
   # -- chart envelopes (M3-5) ----------------------------------------------
 
   # With the real fixture payloads all fifteen charts build; pin their

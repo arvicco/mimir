@@ -29,13 +29,15 @@
 #   status line carries ` OLD:<key>...`     PUB! n/m H:MM OLD (additive M7-5)
 #   status line carries ` BLIND:<suite>...` PUB! n/m H:MM BLIND (additive M8-10)
 #   status line carries ` DEG:<key>...`     PUB! n/m H:MM DEG (additive M14-2)
+#   status line carries ` PRUNED:<k>/<leg>` PUB! n/m H:MM PRUNED (additive)
 #   File missing / unreadable / garbled     PUB! ?
 #
 #   `!` = attention; the payload says why (n<m keys missing, age past
 #   2x cadence, DRY, `OLD` = a published evidence tail stopped moving,
 #   `BLIND` = a freshest tail is still data-corrupted after same-day repair,
 #   `DEG` = a payload lost or carries a dead leg for 6+ consecutive LIVE
-#   runs, or ? no readable status). Severity reads from the age itself -- no
+#   runs, `PRUNED` = this run dropped a long-unseen leg from the expected
+#   set, or ? no readable status). Severity reads from the age itself -- no
 #   separate amber/red tiers. `OLD` (M7-5, 2026-07-07 frozen-evidence
 #   incident) and `BLIND` (M8-10, blind-zero incident) are ADDITIVE: the
 #   pipeline appends ` OLD:<key>[,...]` when a published tail's newest entry
@@ -46,6 +48,12 @@
 #   the same way: the pipeline appends ` DEG:<key>[,...]` after any OLD /
 #   BLIND suffix; this reader surfaces a bare `DEG` last and forces `!`
 #   (e.g. `PUB! 38/38 0:37 OLD BLIND DEG`).
+#   `PRUNED` (additive; a five-week upstream block in Nov-Dec 2026 aged its
+#   legs out of the detector's 14-day window and silently ended the DEG
+#   alarm mid-outage) marks the ONE live run on which a leg left the
+#   expected set: the pipeline appends ` PRUNED:<key>/<leg>[,...]` after
+#   any DEG suffix; this reader surfaces a bare `PRUNED` last and forces
+#   `!` (e.g. `PUB! 38/38 0:37 DEG PRUNED`). It clears on the next run.
 #
 # H:MM: hours unpadded, minutes zero-padded to 2 digits, age floored to
 # whole minutes.  Examples: 37 min -> 0:37; 65 min -> 1:05; 1563 min -> 26:03.
@@ -98,12 +106,17 @@ module Ops
       # or carried a dead leg for 6+ consecutive LIVE runs. Earns `!` and
       # surfaces a bare `DEG` marker after OLD/BLIND.
       deg     = first_line.include?(' DEG:')
-      suffix  = format('%s%s%s', old ? ' OLD' : '', blind ? ' BLIND' : '', deg ? ' DEG' : '')
+      # ADDITIVE: ` PRUNED:<key>/<leg>[,...]` on the one live run that
+      # dropped a leg from the degradation detector's expected set. Earns
+      # `!` and surfaces a bare `PRUNED` marker last.
+      pruned  = first_line.include?(' PRUNED:')
+      suffix  = format('%s%s%s%s', old ? ' OLD' : '', blind ? ' BLIND' : '', deg ? ' DEG' : '',
+                       pruned ? ' PRUNED' : '')
       age_s   = now - mtime
       age_min = age_s / 60.0
       age_str = format_age(age_s)
       if mode == 'LIVE'
-        flag = old || blind || deg || attention?(n, total, age_min, interval_min) ? '!' : ''
+        flag = old || blind || deg || pruned || attention?(n, total, age_min, interval_min) ? '!' : ''
         format('PUB%s %d/%d %s%s', flag, n, total, age_str, suffix)
       else
         format('PUB! %s %d/%d %s%s', mode, n, total, age_str, suffix)

@@ -51,6 +51,12 @@
 # files load unchanged):
 #   "recent": { kind => { state => "<iso8601 of the push>" } }  (pruned)
 #   "notes":  [ "<iso8601> <kind> -> <state>: cooled ..." ]      (last 50)
+#
+# ONE-SHOT EVENTS (additive): `notify_transition(..., arm: false)` skips
+# the arming step, so the FIRST observation of the kind pushes. For event
+# kinds whose state is a unique event signature (Publish::Alerts'
+# deg_prune), where swallowing the first-ever event would lose it. Cap,
+# cooldown and dormancy apply unchanged.
 
 require 'json'
 require 'time'
@@ -99,13 +105,14 @@ module BTC
     # from unknown -> current. A return to a state announced within
     # COOLDOWN_H hours records without pushing (see header). Returns
     # :pushed | :armed | :unchanged | :capped | :cooled | :dormant.
-    # now/http injectable for tests.
-    def notify_transition(kind, state, message, now: Time.now.utc, http: nil)
+    # now/http injectable for tests; arm: false = one-shot event kind
+    # (the first observation pushes, see header).
+    def notify_transition(kind, state, message, now: Time.now.utc, http: nil, arm: true)
       return :dormant unless enabled?
 
       st = load_state
       last = st.dig('kinds', kind.to_s)
-      if last.nil?
+      if last.nil? && arm
         (st['kinds'] ||= {})[kind.to_s] = state.to_s
         save_state(st)
         return :armed

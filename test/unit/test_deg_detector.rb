@@ -2,8 +2,9 @@
 
 # test_deg_detector.rb -- Publish::DegDetector (M14-2): the incident replay
 # (venues vanish from gex:combined + an all-null MSTR vol:spread leg), the
-# 14-day norm window, optional-key skipping, dry runs, census raises, and
-# the state file round-trip / corrupt-file reset. Frozen clock, tmpdirs,
+# 14-day norm window and its one-time prune events, optional-key skipping,
+# dry runs, census raises, and the state file round-trip / corrupt-file
+# reset. Frozen clock, tmpdirs,
 # real payload fixtures; no network.
 
 require_relative '../test_helper'
@@ -65,7 +66,7 @@ class TestDegDetector < Minitest::Test
 
   def test_incident_replay_marker_appears_at_run_six_not_five
     live(healthy, NOW)
-    marks = (1..6).map { |i| live(incident, NOW + i * RUN) }
+    marks = (1..6).map { |i| live(incident, NOW + i * RUN).marked }
     assert_equal [], marks[4], 'run 5: still under the threshold'
     assert_equal %w[gex:combined vol:spread], marks[5], 'run 6: both keys marked'
   end
@@ -73,7 +74,7 @@ class TestDegDetector < Minitest::Test
   def test_incident_replay_healed_run_clears_marker_and_streak
     live(healthy, NOW)
     (1..6).each { |i| live(incident, NOW + i * RUN) }
-    assert_equal [], live(healthy, NOW + 7 * RUN)
+    assert_equal [], live(healthy, NOW + 7 * RUN).marked
     assert_equal 0, streak('gex:combined')
     assert_equal 0, streak('vol:spread')
   end
@@ -110,6 +111,59 @@ class TestDegDetector < Minitest::Test
     assert_equal 1, st['keys']['gex:combined']['streak']
   end
 
+  # ---- prune events (a prune leaves a one-time loud record) ---------------
+
+  def seed_state_file(state)
+    FileUtils.mkdir_p(File.dirname(@path))
+    File.write(@path, JSON.generate(state))
+  end
+
+  def test_evaluate_reports_the_pruned_leg_with_its_last_seen_date
+    _, _, pruned = DD.evaluate(seeded_with_extra_leg(15), { 'gex:combined' => healthy['gex:combined'] }, now: NOW)
+    assert_equal [{ key: 'gex:combined', leg: 'GONE', last_seen: '2026-09-27' }], pruned
+  end
+
+  def test_evaluate_reports_no_prune_for_a_leg_still_in_the_window
+    _, _, pruned = DD.evaluate(seeded_with_extra_leg(14), { 'gex:combined' => healthy['gex:combined'] }, now: NOW)
+    assert_empty pruned
+  end
+
+  def test_live_run_reports_the_prune_event
+    seed_state_file(seeded_with_extra_leg(15))
+    assert_equal [{ key: 'gex:combined', leg: 'GONE', last_seen: '2026-09-27' }],
+                 live(healthy, NOW).pruned
+  end
+
+  def test_prune_event_fires_once_then_never_again
+    seed_state_file(seeded_with_extra_leg(15))
+    live(healthy, NOW)
+    assert_empty live(healthy, NOW + RUN).pruned
+  end
+
+  def test_dry_run_never_prunes_even_past_the_window
+    seed_state_file(seeded_with_extra_leg(15))
+    before = File.read(@path)
+    assert_empty DD.run(envelopes(healthy), now: NOW, dry_run: true, path: @path).pruned
+    assert_equal before, File.read(@path)
+  end
+
+  def test_leg_back_on_the_pruning_run_is_not_reported
+    state = seeded_with_extra_leg(15)
+    state['keys']['gex:combined']['legs']['IBIT'] = (NOW.to_date - 15).iso8601
+    _, _, pruned = DD.evaluate(state, { 'gex:combined' => healthy['gex:combined'] }, now: NOW)
+    assert_equal ['GONE'], pruned.map { |e| e[:leg] }
+  end
+
+  def test_census_raise_prunes_nothing
+    _, _, pruned = DD.evaluate(seeded_with_extra_leg(15), { 'gex:combined' => { 'venues' => 'not-a-list' } }, now: NOW)
+    assert_empty pruned
+  end
+
+  def test_absent_key_prunes_nothing
+    _, _, pruned = DD.evaluate(seeded_with_extra_leg(15), { 'vol:spread' => healthy['vol:spread'] }, now: NOW)
+    assert_empty pruned
+  end
+
   # ---- skipping -----------------------------------------------------------
 
   def test_optional_reserves_absent_is_skipped_with_no_streak
@@ -129,7 +183,7 @@ class TestDegDetector < Minitest::Test
   def test_dry_run_writes_no_state_and_advances_nothing
     live(healthy, NOW)
     before = File.read(@path)
-    assert_equal [], DD.run(envelopes(incident), now: NOW + RUN, dry_run: true, path: @path)
+    assert_equal [], DD.run(envelopes(incident), now: NOW + RUN, dry_run: true, path: @path).marked
     assert_equal before, File.read(@path)
   end
 
@@ -148,7 +202,7 @@ class TestDegDetector < Minitest::Test
                       ))
     before = File.read(@path)
     assert_equal ['gex:combined'],
-                 DD.run(envelopes(healthy), now: NOW, dry_run: true, path: @path)
+                 DD.run(envelopes(healthy), now: NOW, dry_run: true, path: @path).marked
     assert_equal before, File.read(@path)
   end
 
@@ -158,7 +212,7 @@ class TestDegDetector < Minitest::Test
                         'v' => 1,
                         'keys' => { 'gex:combined' => { 'legs' => {}, 'streak' => 5 } }
                       ))
-    assert_equal [], DD.run(envelopes(incident), now: NOW, dry_run: true, path: @path)
+    assert_equal [], DD.run(envelopes(incident), now: NOW, dry_run: true, path: @path).marked
   end
 
   # ---- unexpected shape ---------------------------------------------------

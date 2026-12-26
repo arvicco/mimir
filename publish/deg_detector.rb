@@ -6,15 +6,19 @@
 # the keys that crossed the threshold. Publish::Pipeline appends them to the
 # status line as an additive ` DEG:<key>[,<key>...]` marker (after any
 # ` OLD:` / ` BLIND:` suffix); ops/publish_health.rb surfaces a bare `DEG`.
+# It also reports the legs a LIVE run PRUNED from the expected set (see
+# SEMANTICS) so the pipeline can leave a one-time loud record of each.
 #
 # WHY: a venue can die INSIDE a still-fresh payload (the incident: two weeks
 # of a Deribit-only gex:combined and all-null MSTR vol:spread legs, every
 # envelope fresh, every producer exit 0). See deg_registry.rb's header.
 #
 # Usage (from the pipeline; everything injectable for tests):
-#   Publish::DegDetector.run(envelopes, now: now, dry_run: false)
-#     # => ['gex:combined', 'vol:spread']   keys at/over the streak threshold
+#   r = Publish::DegDetector.run(envelopes, now: now, dry_run: false)
+#   r.marked  # => ['gex:combined', 'vol:spread']  keys at/over the streak threshold
+#   r.pruned  # => [{ key: 'gex:combined', leg: 'IBIT', last_seen: '2026-11-20' }]
 #   Publish::DegDetector.evaluate(state, payloads, now: now)  # pure core
+#     # => [new_state, marked, pruned]
 #
 # SEMANTICS (owner-blessed 2026-10-12; constants below, do not tune here):
 # - A key is evaluated only when it was PUBLISHED this run. An absent key
@@ -27,6 +31,15 @@
 #   missing + dead is non-empty. A leg unseen for MORE than WINDOW_DAYS
 #   falls out of the norm (pruned): a genuinely delisted venue stops
 #   alarming after the window.
+# - PRUNE EVENTS: the prune is also how a long upstream BLOCK ends the
+#   alarm mid-outage (Nov-Dec 2026: a five-week block silently left the
+#   expected set while the legs were merely blocked). So the run whose
+#   state update removes a leg reports it as {key:, leg:, last_seen:}
+#   (last_seen = the stored date string). Fire-once by construction: the
+#   event exists only on the run that drops the leg from state (a leg back
+#   in the payload on that very run is not reported). Only a
+#   published key whose census succeeded is pruned (an absent key or a
+#   raising census leaves its legs untouched), and DRY runs never prune.
 # - A census that raises (unexpected payload shape) counts as degraded this
 #   run; its leg bookkeeping is left untouched.
 # - streak += 1 on a degraded run, reset to 0 on a clean run. A key whose
@@ -67,6 +80,10 @@ module Publish
 
     STATE_VERSION = 1
 
+    # One run's outcome: +marked+ keys (DEG_REGISTRY order) and the
+    # +pruned+ leg events ({key:, leg:, last_seen:}) of THIS run.
+    Result = Data.define(:marked, :pruned)
+
     module_function
 
     def state_path
@@ -74,54 +91,63 @@ module Publish
     end
 
     # Integration entry. +envelopes+ = the pipeline's key => envelope map.
-    # Returns the marked keys (DEG_REGISTRY order). A DRY run never
-    # advances or writes state, but it still REPORTS keys whose saved
-    # streak already tripped -- OLD/BLIND show on dry runs, and the
-    # marker going quiet exactly during a DRY misconfig would be a lie
-    # (review fix on the original packet, 2026-10-12).
+    # Returns a Result (marked keys + this run's prune events). A DRY run
+    # never advances or writes state (so it never prunes), but it still
+    # REPORTS keys whose saved streak already tripped -- OLD/BLIND show on
+    # dry runs, and the marker going quiet exactly during a DRY misconfig
+    # would be a lie (review fix on the original packet, 2026-10-12).
     def run(envelopes, now:, dry_run:, path: state_path)
       if dry_run
         saved = load_state(path)['keys'] || {}
-        return DegRegistry::DEG_REGISTRY.keys.select do |k|
+        marked = DegRegistry::DEG_REGISTRY.keys.select do |k|
           saved.dig(k, 'streak').to_i >= STREAK_RUNS
         end
+        return Result.new(marked: marked, pruned: [])
       end
 
       payloads = envelopes.transform_values { |e| e.is_a?(Hash) ? e['payload'] : nil }
-      state, marked = evaluate(load_state(path), payloads, now: now)
+      state, marked, pruned = evaluate(load_state(path), payloads, now: now)
       save_state(path, state)
-      marked
+      Result.new(marked: marked, pruned: pruned)
     end
 
-    # Pure core: (state, key => payload, now) -> [new_state, marked_keys].
-    # Never mutates +state+.
+    # Pure core: (state, key => payload, now) ->
+    # [new_state, marked_keys, prune_events]. Never mutates +state+.
     def evaluate(state, payloads, now:)
       today = now.utc.to_date
       keys  = (state['keys'] || {}).transform_values { |v| deep_dup(v) }
       marked = []
+      pruned = []
       DegRegistry::DEG_REGISTRY.each_key do |key|
         next unless payloads.key?(key) # absent (incl. optional) -> skipped
 
         ks = keys[key]
         ks = keys[key] = { 'legs' => {}, 'streak' => 0 } unless ks.is_a?(Hash)
         ks['legs'] = {} unless ks['legs'].is_a?(Hash)
-        degraded = assess(key, payloads[key], ks['legs'], today)
+        degraded = assess(key, payloads[key], ks['legs'], today, pruned)
         ks['streak'] = degraded ? ks['streak'].to_i + 1 : 0
         marked << key if ks['streak'] >= STREAK_RUNS
       end
-      [{ 'v' => STATE_VERSION, 'keys' => keys }, marked]
+      [{ 'v' => STATE_VERSION, 'keys' => keys }, marked, pruned]
     end
 
     # Updates +legs+ (name => last-seen ISO date) in place; true iff the key
-    # is degraded this run (missing or dead legs, or census raised).
-    def assess(key, payload, legs, today)
+    # is degraded this run (missing or dead legs, or census raised). Each
+    # leg dropped for falling out of the window (and not back this run) is
+    # appended to +pruned+.
+    def assess(key, payload, legs, today, pruned = [])
       census = begin
         DegRegistry.census(key, payload)
       rescue StandardError
         return true # unexpected shape = degraded (registry CAVEATS)
       end
-      legs.select! { |_, d| in_window?(d, today) }
       present = census.map(&:first)
+      legs.each do |name, d|
+        next if in_window?(d, today) || present.include?(name)
+
+        pruned << { key: key, leg: name, last_seen: d.to_s }
+      end
+      legs.select! { |_, d| in_window?(d, today) }
       missing = legs.keys - present
       dead    = census.reject { |_, alive| alive }.map(&:first)
       present.each { |n| legs[n] = today.iso8601 }
