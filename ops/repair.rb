@@ -137,6 +137,10 @@ module Ops
       row  = { 'ts' => j['ts'], 'composite' => j['composite'],
                'regime' => j['regime'],
                'scores' => mods.to_h { |m| [m['mod'], m['score']] } }
+      # M15-1: the shadow object is computed by scenario.rb itself and
+      # copied verbatim -- a repaired line must carry what a native
+      # --history line carries.
+      row['shadow'] = j['shadow'] if j.key?('shadow')
       weighted = mods.reject { |m| m['w'].to_i.zero? }
       if !down.empty? && !weighted.empty? && weighted.all? { |m| m['unavailable'] }
         row['blind'] = true

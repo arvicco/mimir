@@ -93,6 +93,17 @@ class TestRepair < Minitest::Test
     refute row.key?('unavailable'), 'blind and unavailable are mutually exclusive (M8-8 shape)'
   end
 
+  # M15-1: scenario.rb computes the shadow object; a repaired line copies
+  # it verbatim (and tolerates its absence -- pre-M15-1 JSON).
+  def test_scenario_line_copies_shadow_verbatim
+    j = JSON.parse(scenario_json_mods([['etf_flows', 3, false]]))
+    shadow = { 'composite' => 0.25, 'regime' => 'BASE',
+               'refused' => false, 'dropped' => [] }
+    row = Ops::Repair.scenario_line(j.merge('shadow' => shadow))
+    assert_equal shadow, row['shadow']
+    refute Ops::Repair.scenario_line(j).key?('shadow')
+  end
+
   def test_scenario_line_partial_weighted_down_records_unavailable
     j = JSON.parse(scenario_json_mods(
                      [['etf_flows', 3, true], ['macro', 2, false], ['positioning', 0, false]]

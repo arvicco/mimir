@@ -38,6 +38,13 @@
 #     A fully healthy line grows neither key (old lines stay valid).
 # These are markers only; composite math is unchanged (Golden Rule 4).
 #
+# M15-1 (dead-source composite ruling, owner 2026-12-26): --json and the
+# --history row also carry an additive `shadow` object -- the report-only composite with dead
+# weighted modules dropped from the denominator, refusing a reading
+# ({refused:true, reason, dropped}, no number) when a weight-3 module or
+# every weighted module is dead. The live composite/regime/tmux token are
+# untouched; the shadow goes live only on a future owner ruling.
+#
 # Ruby >= 2.5, stdlib only.
 
 require 'json'
@@ -93,17 +100,45 @@ end
 wsum      = MODULES.inject(0) { |a, (_, w)| a + w }
 composite = results.inject(0.0) { |a, r| a + r[:w] * r[:score] } / wsum
 
-regime = if composite <= -0.40
-           'FLUSH'
-         elsif composite <= -0.10
-           'LEAN-FLUSH'
-         elsif composite < 0.10
-           'NEUTRAL'
-         elsif composite < 0.40
-           'BASE'
-         else
-           'RECOVERY'
-         end
+regime_for = lambda do |c|
+  if c <= -0.40
+    'FLUSH'
+  elsif c <= -0.10
+    'LEAN-FLUSH'
+  elsif c < 0.10
+    'NEUTRAL'
+  elsif c < 0.40
+    'BASE'
+  else
+    'RECOVERY'
+  end
+end
+regime = regime_for.call(composite)
+
+# M15-1 -- the SHADOW composite (owner-ruled 2026-12-26, slate adoption;
+# report-only under the SHADOW-FIRST rule, Golden Rule 4). The live
+# composite above keeps dead modules in the denominator, so an outage
+# drags the dial toward NEUTRAL; the shadow drops dead weighted modules
+# so surviving evidence keeps its strength, and REFUSES a reading
+# outright when a weight-3 module (or every weighted module) is dead --
+# a refusal is honest, a feigned calm is not. Both are recorded forever
+# (--json + history); flipping the shadow live is a future owner ruling.
+HEAVY_W = 3
+dead_w  = results.select { |r| r[:w].positive? && r[:unavailable] }
+alive_w = results.select { |r| r[:w].positive? && !r[:unavailable] }
+dropped = dead_w.map { |r| r[:mod] }
+shadow =
+  if (heavy = dead_w.select { |r| r[:w] >= HEAVY_W }).any?
+    { refused: true, dropped: dropped,
+      reason: "#{heavy.map { |r| r[:mod] }.join('+')} (weight #{HEAVY_W}) unavailable" }
+  elsif alive_w.empty?
+    { refused: true, dropped: dropped, reason: 'all weighted modules unavailable' }
+  else
+    sc = alive_w.inject(0.0) { |a, r| a + r[:w] * r[:score] } /
+         alive_w.inject(0) { |a, r| a + r[:w] }
+    { composite: sc.round(3), regime: regime_for.call(sc),
+      refused: false, dropped: dropped }
+  end
 
 ts = Scenario.now_utc
 
@@ -116,7 +151,8 @@ if ARGV.include?('--history') && !Scenario.replay?
   legacy = File.join(ENV['HOME'].to_s, '.scenario_history.jsonl')
   FileUtils.mv(legacy, hist) if File.exist?(legacy) && !File.exist?(hist)
   row = { ts: ts.iso8601, composite: composite.round(3), regime: regime,
-          scores: Hash[results.map { |r| [r[:mod], r[:score]] }] }
+          scores: Hash[results.map { |r| [r[:mod], r[:score]] }],
+          shadow: shadow } # M15-1: additive, report-only
   # M8-8: mark degraded rows so a data-absence zero is never mistaken for a
   # real neutral day. blind == every WEIGHTED module down (a weight-0
   # display-only module cannot rescue a composite computed from zero live
@@ -143,7 +179,7 @@ end
 
 if ARGV.include?('--json')
   out = { ts: ts.iso8601, composite: composite.round(3),
-          regime: regime, modules: results }
+          regime: regime, shadow: shadow, modules: results }
   # additive under replay only (the lppl precedent): absent on live runs
   out = { as_of: Scenario.as_of.strftime('%Y-%m-%d') }.merge(out) if Scenario.replay?
   puts JSON.pretty_generate(out)
