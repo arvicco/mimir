@@ -100,6 +100,16 @@ macro liquidity, hash ribbons, MVRV, stablecoin supply) -> composite in
 is an evidence index (a bounded weighted vote read by band), not a
 probability.
 
+Since 2026-12 the `--json` output and each history row also carry a
+report-only **`shadow`** object: the same composite recomputed with
+dead modules dropped from the denominator, and an outright refusal
+(`refused: true`, no number) when the weight-3 ETF-flows module -- or
+every weighted module -- is down. The live composite keeps dead
+modules in its denominator (an outage drags it toward NEUTRAL); the
+shadow says what the surviving evidence actually reads. It changes no
+verdict anywhere: both series are recorded so they can be compared
+before any switch is ever decided.
+
 Two further modules ride the table at **weight 0** -- displayed,
 never able to move the composite, each with pre-registered kill
 criteria in its file header, both needing `COINGLASS_API_KEY` (fail
