@@ -107,6 +107,43 @@ class TestBtcHttp < Minitest::Test
     assert_equal 'cdn-api.example.com', calls.last[:uri].host
   end
 
+  # The CBOE Referer merge: cdn-api.cboe.com 403s any
+  # request without a www.cboe.com Referer (~2026-11-20, Cloudflare,
+  # industry-wide). The seam merges the header for cboe.com hosts only,
+  # per hop, so the cdn -> cdn-api 307 carries it; a caller-supplied
+  # Referer wins; no other host is touched.
+  def test_cboe_hosts_get_the_referer_header
+    calls = inject { FakeRes.new('200', '{}') }
+    BTC::Http.get('https://cdn-api.cboe.com/api/x.json', { 'User-Agent' => 'gex_us.rb' })
+    assert_equal 'https://www.cboe.com/', calls.last[:req]['Referer']
+    assert_equal 'gex_us.rb', calls.last[:req]['User-Agent']
+  end
+
+  def test_cboe_referer_survives_the_307_host_move
+    calls = inject do |uri, _req, _opts|
+      if uri.host == 'cdn.cboe.com'
+        RedirectRes.new('307', '', 'https://cdn-api.cboe.com/chain.json')
+      else
+        FakeRes.new('200', '{"ok":true}')
+      end
+    end
+    BTC::Http.get('https://cdn.cboe.com/chain.json')
+    assert_equal 2, calls.size
+    assert(calls.all? { |c| c[:req]['Referer'] == 'https://www.cboe.com/' })
+  end
+
+  def test_non_cboe_hosts_get_no_referer
+    calls = inject { FakeRes.new('200', '{}') }
+    BTC::Http.get('https://api.exchange.coinbase.com/products/BTC-USD/ticker')
+    assert_nil calls.last[:req]['Referer']
+  end
+
+  def test_caller_supplied_referer_wins_on_cboe
+    calls = inject { FakeRes.new('200', '{}') }
+    BTC::Http.get('https://cdn-api.cboe.com/api/x.json', { 'Referer' => 'https://example.com/' })
+    assert_equal 'https://example.com/', calls.last[:req]['Referer']
+  end
+
   def test_put_does_not_follow_redirects
     inject { RedirectRes.new('307', '', 'https://elsewhere.example.com/') }
     e = assert_raises(BTC::Http::StatusError) { BTC::Http.put('https://example.com/kv', 'v') }
