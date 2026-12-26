@@ -230,7 +230,7 @@ module BTC
           format('lastFundingRate %s', rate)
         } },
       { file: 'binance_spot.json', # cb_premium's spot leg was missing
-        url: 'https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT',
+        url: 'https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCUSDT',
         stat: lambda { |b|
           spot = JSON.parse(b)['price'].to_f
           raise 'price not positive' unless spot.positive?
