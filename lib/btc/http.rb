@@ -70,10 +70,27 @@ module BTC
     # answer #[] for the Location header (Net::HTTPResponse does; fakes
     # returning 3xx must too). Non-redirect non-200s raise StatusError
     # exactly like get().
+    # cdn-api.cboe.com (where cdn.cboe.com 307s, see above) put Cloudflare
+    # in front ~2026-11-20 and 403s any request without a www.cboe.com
+    # Referer (industry-wide, hit every public CBOE consumer;
+    # verified 2026-12-26 with the honest mimir UA). Merged here in the seam, per hop so the
+    # cdn -> cdn-api redirect carries it, because every CBOE consumer --
+    # the health probe and the fixture recorder included -- must send it
+    # or go dark. A caller-supplied Referer wins. GETs only.
+    CBOE_REFERER = 'https://www.cboe.com/'
+
+    def cboe_headers(uri, headers)
+      host = uri.host.to_s
+      return headers unless host == 'cboe.com' || host.end_with?('.cboe.com')
+      return headers if headers.key?('Referer')
+
+      headers.merge('Referer' => CBOE_REFERER)
+    end
+
     def get_follow(url, headers = {}, open_timeout: 5, read_timeout: 20, hops: 3)
       (hops + 1).times do
         uri = URI(url)
-        req = Net::HTTP::Get.new(uri.request_uri, headers)
+        req = Net::HTTP::Get.new(uri.request_uri, cboe_headers(uri, headers))
         res = Http.transport.call(uri, req, { open_timeout: open_timeout,
                                               read_timeout: read_timeout })
         code = res.code.to_i

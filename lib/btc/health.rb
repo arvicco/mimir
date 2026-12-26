@@ -331,7 +331,8 @@ module BTC
       'cdn.jsdelivr.net'    => 'the pinned ECharts CDN tag in web/ -- version + SRI hash enforced by scan_sri',
       'github.com'          => 'the public repo link in the web/ page footers -- a static link, never fetched',
       'api.anthropic.com'   => 'the BTCo ingest LLM call (owner-interactive, paid, key-gated) -- not a data source to probe',
-      'www.sec.gov'         => 'EDGAR filing-document links/fetches; data.sec.gov (registered) is the probed EDGAR liveness proxy'
+      'www.sec.gov'         => 'EDGAR filing-document links/fetches; data.sec.gov (registered) is the probed EDGAR liveness proxy',
+      'www.cboe.com'        => 'the Referer header value BTC::Http sends to cboe.com hosts (their CDN 403s without it, ~2026-11-20) -- never fetched itself'
     }.freeze
 
     # Files the host sweep covers: runtime Ruby + everything under web/.
