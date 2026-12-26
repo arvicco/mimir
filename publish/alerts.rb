@@ -8,7 +8,8 @@
 # shipped dormant, the owner enables it by choosing a topic). Flap
 # cooldown lives in notify_transition, so it covers every kind here.
 #
-# KINDS (the transitions-only taxonomy shipped 2026-08-30, plus deg):
+# KINDS (the transitions-only taxonomy shipped 2026-08-30, plus deg and
+# the one-shot deg_prune event):
 #   regime         -- the scenario regime band (BASE, FLUSH, ...)
 #   lppl           -- the LPPL suite verdict (STRESSED, FALSIFIED, ...)
 #   gamma_flip     -- which side of the BTC gamma flip spot sits on
@@ -18,6 +19,14 @@
 #                     set pushes (a key joining or leaving counts); empty
 #                     pushes a healed notice. Skipped when the summary
 #                     carries no deg_keys (an older caller).
+#   deg_prune      -- ONE-SHOT event, no heal state: the summary's
+#                     deg_pruned events (legs the degradation detector
+#                     dropped from the expected set THIS run). Dispatched
+#                     only on a run that pruned; state = the sorted
+#                     `<key>/<leg>@<last_seen>` signatures joined by ','
+#                     (unique per prune), sent with arm: false so even the
+#                     first-ever prune pushes. One push per run names
+#                     every pruned leg and the window.
 #
 # NEVER raises and never alters the publish outcome: the alert channel
 # must not become an alarm source. Callers invoke it ONLY on real
@@ -78,6 +87,16 @@ module Publish
                         Publish::DegDetector::STREAK_RUNS)
                end
         ntfy.notify_transition('deg', dstate, dmsg)
+      end
+
+      pruned = Array(summary[:deg_pruned])
+      unless pruned.empty?
+        legs = pruned.map { |e| format('%s/%s', e[:key], e[:leg]) }
+        sig = pruned.map { |e| format('%s/%s@%s', e[:key], e[:leg], e[:last_seen]) }.sort.join(',')
+        pmsg = format('mimir: DEG-PRUNE %s: unseen >%dd, left the expected set ' \
+                      '(blocked upstream? delisted?)', legs.join(', '),
+                      Publish::DegDetector::WINDOW_DAYS)
+        ntfy.notify_transition('deg_prune', sig, pmsg, arm: false)
       end
       true
     rescue StandardError => e

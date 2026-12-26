@@ -213,9 +213,14 @@ PR #26 (cb_premium -> Binance's public mirror) and PR #27 (CBOE
 Referer merge in the Http seam), both owner-merged 2026-12-26, plus
 PR #28 (funding_basis -> OKX BTC-USDT-SWAP, owner-ruled "as
 recommended"); production deploy of the round pending (owner: rake
-deploy). Phase 15 slate presented 2026-12-26, awaiting owner
-adoption; the two weight-0 modules' 120-day graduation/kill evidence
-completes ~2026-12-29. Queue items are Q-n (P reserved for phases);
+deploy). Phase 15 ("the dial never lies",
+adopted 2026-12-26: the shadow composite -- dead sources leave the
+denominator, weight-3 death refuses a reading, report-only -- plus
+the DEG prune one-time loud record) built same day on branch
+phase-15; Gate 15 = owner merge + ONE rake deploy (ships the phase
+AND the incident round) + two rulings (weight-0 graduation review:
+positioning never left band 0 in 135d, reserves bands order right on
+n_eff~3; production declaration, which un-defers ntfy). Queue items are Q-n (P reserved for phases);
 skuld slices S-C..S-H in .docs/SKULD-PLAN.md (S-C the
 arc-continuation candidate, S-B resolutions accruing since
 ~2026-10-19). Active owner items live in .docs/DECISION-REGISTER.md.

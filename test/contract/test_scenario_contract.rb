@@ -141,9 +141,20 @@ class TestScenarioContract < Minitest::Test
   def test_aggregator_json_contract
     skip 'coinglass_exchange_balance_chart.json not yet recorded (M11-7) -- owner: rake fixtures:record SOURCES=coinglass_exchange' unless reserves_fixture?
     j = run_json('scripts/scenario/scenario.rb', '--json', env: FRED_ENV.merge(COINGLASS_ENV))
-    assert_contract_keys %w[composite modules regime ts], j, 'scenario.rb'
+    assert_contract_keys %w[composite modules regime shadow ts], j, 'scenario.rb'
     assert_kind_of Float, j['composite']
     assert_includes REGIMES, j['regime']
+
+    # M15-1 (dead-source composite ruling, shadow-first): report-only
+    # shadow composite -- dead
+    # weighted modules leave the denominator. Healthy day: identical to
+    # the live composite by construction, scored forever.
+    s = j['shadow']
+    assert_contract_keys %w[composite dropped refused regime], s, 'shadow (healthy)'
+    assert_equal false, s['refused']
+    assert_equal [], s['dropped']
+    assert_equal j['composite'], s['composite']
+    assert_equal j['regime'], s['regime']
 
     assert_equal 9, j['modules'].size # M10-3: +positioning; M11-7: +reserves
     # the aggregator keys modules by FILENAME (the name quirks stay module-local)
@@ -207,7 +218,8 @@ class TestScenarioContract < Minitest::Test
     FileUtils.remove_entry(root) if root && Dir.exist?(root)
   end
 
-  HISTORY_BASE = %w[composite regime scores ts].freeze
+  # M15-1: + shadow (dead-source composite ruling, report-only, 2026-12-26)
+  HISTORY_BASE = %w[composite regime scores shadow ts].freeze
 
   # Healthy day: neither marker key -- old lines stay valid.
   def test_history_line_healthy_carries_no_marker
@@ -217,6 +229,8 @@ class TestScenarioContract < Minitest::Test
     assert_equal MODULES.keys.sort, line['scores'].keys.sort
     refute line.key?('blind')
     refute line.key?('unavailable')
+    assert_equal false, line['shadow']['refused']
+    assert_equal line['composite'], line['shadow']['composite']
   end
 
   # Blind day: EVERY source denied -> every module fail-soft -> blind:true
@@ -230,6 +244,9 @@ class TestScenarioContract < Minitest::Test
     assert_equal true, line['blind']
     refute line.key?('unavailable')
     assert_contract_keys(HISTORY_BASE + %w[blind], line, 'scenario blind line')
+    # shadow refuses too: on a blind day there is nothing to average.
+    assert_equal true, line['shadow']['refused']
+    refute line['shadow'].key?('composite'), 'a refusal carries no number'
   end
 
   # Partial degradation: a strict subset denied -> unavailable:[names], no blind.
@@ -239,6 +256,30 @@ class TestScenarioContract < Minitest::Test
     refute line.key?('blind')
     assert_equal %w[cb_premium hash_ribbons], line['unavailable']
     assert_contract_keys(HISTORY_BASE + %w[unavailable], line, 'scenario partial line')
+    # M15-1 shadow: cb_premium(2) + hash_ribbons(1) leave the denominator
+    # (12 -> 9); dead modules score 0 in the live sum, so shadow = live*12/9.
+    # The weights are frozen analytics constants (Golden Rule 4).
+    s = line['shadow']
+    assert_equal false, s['refused']
+    assert_equal %w[cb_premium hash_ribbons], s['dropped']
+    assert_in_delta line['composite'] * 12.0 / 9.0, s['composite'], 0.0015
+    assert_includes REGIMES, s['regime']
+  end
+
+  # M15-1: a dead weight-3 module (etf_flows) REFUSES the shadow reading
+  # outright -- surviving evidence cannot stand in for the heavyweight.
+  # The live composite stays printed (report-only discipline).
+  def test_history_line_shadow_refuses_on_weight3_death
+    skip_if_fixture_pending('reserves')
+    line = history_line(deny: 'farside,coinglass') # all three etf_flows legs
+    assert_includes line['unavailable'], 'etf_flows'
+    refute line.key?('blind')
+    s = line['shadow']
+    assert_equal true, s['refused']
+    refute s.key?('composite'), 'a refusal carries no number'
+    assert_match(/etf_flows/, s['reason'])
+    assert_includes s['dropped'], 'etf_flows'
+    assert_kind_of Float, line['composite'] # live reading untouched
   end
 
   def test_aggregator_tmux_contract

@@ -52,6 +52,32 @@ class TestNtfy < Minitest::Test
     end
   end
 
+  # One-shot EVENT kinds (a leg pruned from the expected set) opt out of
+  # arming: the very first event ever must still reach the phone.
+  def test_first_observation_with_arm_false_pushes
+    Dir.mktmpdir do |d|
+      with_env(topic: 't0pic', dir: d) do
+        calls, http = recorder
+        assert_equal :pushed,
+                     BTC::Ntfy.notify_transition('deg_prune', 'k/leg@2026-11-20', 'pruned!',
+                                                 now: NOW, http: http, arm: false)
+        assert_equal ['pruned!'], calls.map(&:last)
+      end
+    end
+  end
+
+  def test_arm_false_is_still_dormant_without_topic
+    Dir.mktmpdir do |d|
+      with_env(topic: nil, dir: d) do
+        calls, http = recorder
+        assert_equal :dormant,
+                     BTC::Ntfy.notify_transition('deg_prune', 'k/leg@2026-11-20', 'x',
+                                                 now: NOW, http: http, arm: false)
+        assert_empty calls
+      end
+    end
+  end
+
   def test_transition_pushes_once_then_unchanged
     Dir.mktmpdir do |d|
       with_env(topic: 't0pic', dir: d) do

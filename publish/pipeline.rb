@@ -61,6 +61,14 @@
 #   ` BLIND:` suffix, e.g. `PUB LIVE 38/38 keys 09:34 UTC DEG:gex:combined`.
 #   State lives in <data>/ops/deg_state.json; a detector failure warns its
 #   error class and never fails the run (no marker that run).
+#   ADDITIVE (a five-week upstream block in Nov-Dec 2026 aged its legs out
+#   of the detector's window, silently ending the alarm mid-outage): on the
+#   ONE LIVE run whose detector update prunes a leg (unseen > WINDOW_DAYS),
+#   the line gains a trailing ` PRUNED:<key>/<leg>[,<key>/<leg>...]` marker
+#   after any ` DEG:` suffix, and each prune warns one log line
+#   `DEG-PRUNE: <key>/<leg> unseen >14d, leaving the expected set`, e.g.
+#   `PUB LIVE 38/38 keys 09:34 UTC DEG:gex:combined PRUNED:gex:combined/IBIT`.
+#   The next run drops the marker (the leg is no longer in state).
 #
 # DATA SOURCES: the four scripts/ suites (subprocess), plus the scenario
 # history + lppl ledger jsonl under BTC::Env.data_dir(<suite>). No direct
@@ -208,12 +216,24 @@ module Publish
       blind = blind_tails(envelopes)
       blind_suffix = blind.empty? ? '' : format(' BLIND:%s', blind.join(','))
       # M14-2: degraded-leg streaks (LIVE only) ride an additive ` DEG:` suffix.
-      deg = degraded_keys(envelopes, now, dry_run)
+      deg_result = deg_detect(envelopes, now, dry_run)
+      deg = deg_result.marked
       deg_suffix = deg.empty? ? '' : format(' DEG:%s', deg.join(','))
+      # A leg pruned from the expected set THIS run rides ` PRUNED:` once.
+      pruned = deg_result.pruned
+      pruned.each do |e|
+        warn format('DEG-PRUNE: %s/%s unseen >%dd, leaving the expected set',
+                    e[:key], e[:leg], Publish::DegDetector::WINDOW_DAYS)
+      end
+      pruned_suffix = if pruned.empty?
+                        ''
+                      else
+                        format(' PRUNED:%s', pruned.map { |e| format('%s/%s', e[:key], e[:leg]) }.join(','))
+                      end
       BTC::Report.status('publish',
-                         format('PUB %s %d/%d keys %s%s%s%s', dry_run ? 'DRY' : 'LIVE',
+                         format('PUB %s %d/%d keys %s%s%s%s%s', dry_run ? 'DRY' : 'LIVE',
                                 published, expected, now.utc.strftime('%H:%M UTC'),
-                                old_suffix, blind_suffix, deg_suffix),
+                                old_suffix, blind_suffix, deg_suffix, pruned_suffix),
                          dir: status_dir)
 
       { keys: records.map(&:first), skipped: skipped,
@@ -222,18 +242,21 @@ module Publish
         # publish bin can dispatch transition alerts (real mode only)
         # without re-fetching anything.
         envelopes: envelopes, old_keys: old, blind_tails: blind,
-        deg_keys: deg }
+        deg_keys: deg,
+        # additive: this run's prune events ({key:, leg:, last_seen:})
+        deg_pruned: pruned }
     end
 
     # M14-2 integration point: the degradation detector runs AFTER the
     # artifacts were written (a failed KV write raised before here, so it
-    # never advances streaks). Rescue-all: a detector malfunction must never
-    # fail the publish -- warn the error class only, no marker this run.
-    def degraded_keys(envelopes, now, dry_run)
+    # never advances streaks). Returns a DegDetector::Result. Rescue-all: a
+    # detector malfunction must never fail the publish -- warn the error
+    # class only, no marker (and no prune record) this run.
+    def deg_detect(envelopes, now, dry_run)
       Publish::DegDetector.run(envelopes, now: now, dry_run: dry_run)
     rescue StandardError => e
       warn format('publish: deg detector failed (%s)', e.class)
-      []
+      Publish::DegDetector::Result.new(marked: [], pruned: [])
     end
 
     # Run one producer; parse its full stdout as a single JSON document.

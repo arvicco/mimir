@@ -159,6 +159,19 @@ The A'->B' transition signature is the composite drifting from FLUSH
 through NEUTRAL toward BASE across `data/history.jsonl` entries, not
 any single print.
 
+**The shadow composite (report-only, 2026-12).** A dead module scores
+0 but stays in the denominator above, so an outage pulls the reading
+toward NEUTRAL -- the dial says "calm" when it is partly blind (this
+ran live for six weeks in late 2026). Each output therefore also
+carries `shadow`: the composite over *alive* weighted modules only
+(`sum(w*s alive) / sum(w alive)`), with `dropped` naming the dead.
+When ETF flows (weight 3) is dead, or every weighted module is, the
+shadow **refuses** (`refused: true`, a reason, and no number): on
+those days there is no honest reading to print. The live composite,
+regime, and status line are unchanged -- the shadow is recorded
+alongside so the two series can be compared over real outages before
+any cut-over is considered.
+
 ### Status line
 
 `SCN LEAN-FLUSH -0.17 etf+0 fnd+0 cbp+0 mac+0 hsh-1 mvrv+0 stb-1`
