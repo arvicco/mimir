@@ -30,8 +30,8 @@ module FakeTransport
     ['delayed_quotes/options/IBIT', 'cboe_options.json'],
     ['metrics=CapMVRVCur',          'coinmetrics_onchain.json'],
     ['metrics=PriceUSD',            'coinmetrics_prices.json'],
-    ['fundingRate',                 'binance_funding.json'],
-    ['premiumIndex',                'binance_premium.json'],
+    ['funding-rate-history',        'okx_funding.json'], # MUST precede the bare 'public/funding-rate' fragment
+    ['public/funding-rate',         'okx_funding_now.json'],
     ['ticker/price',                'binance_spot.json'],
     ['BTC-USD/ticker',              'coinbase_ticker.json'],
     ['hashrate/all',                'mempool_hashrate_all.json'], # MUST precede the bare 'hashrate' fragment

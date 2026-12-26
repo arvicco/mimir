@@ -203,29 +203,27 @@ same commit (`rake health` fails on registry drift).
 
 ## Current phase
 
-Phase 13 (skuld S-A+S-B, owner ruling 2026-09-04: BTC::Stats, the SVI/BL density
-engine, the dist producer with daily ledger + --as-of replay +
-resolution scoring, IBIT KL, the VRP tilt with both densities scored
-forever, publish 33->38 keys, the dist family on the scenario card's
-linked [SCENARIOS][DIST] tabs) merged + deployed 2026-10-12 (PR #23;
-the five pre-registered research questions blessed unamended; first
-PIT resolutions mature ~2026-10-19). Phase 14 = per-venue
-content invariants + the ntfy push rail (slate 2026-10-12 "as
-recommended"; .docs/plan-14.md) on branch phase-14: publish gains an
-additive ` DEG:` status marker when a venue/leg inside a fresh key
-stays dead N consecutive runs (the dead-leg-inside-a-fresh-key incident pattern), and transition
--only ntfy pushes carry OLD/BLIND/DEG/DRY to the owner's phone — ops
-instrumentation only, no analytics semantics. Queue items are Q-n
-since 2026-08-30 (P reserved for phases); skuld slices S-C..S-H in
-.docs/SKULD-PLAN.md (S-C is the arc candidate once S-B scoring has
-resolutions). Active owner items live in .docs/DECISION-REGISTER.md
-(the Coinglass tier + dead-source composite items remain; graduation
-reviews ~2026-12-29). SHADOW-FIRST stands: verdict-affecting changes
-ship report-only and flip only on owner rulings (Golden Rule 4).
-Design sign-off before any PR leaves draft (owner ruling 2026-08-29).
-BTCo stays FROZEN (2026-08-10 ruling). Production agents run the live
-clone + data home under ~/Library/Application Support/mimir.
-Delegation economy binds from this phase: sub-fable tier tags in
-plan docs are actually dispatched to subagents. Visual work follows
-.claude/skills/mimir-design; deploys and launchd changes are HUMAN
-actions. Update this line at each gate.
+Phase 14 (per-venue DEG content invariants + the ntfy push rail,
+dormant by the Gate-14 ruling: no NTFY_TOPIC while mimir runs
+experimental) merged + deployed 2026-11-02 (PR #25). 2026-12-26
+incident round (owner "fix it"): two upstream access blocks running
+since mid-November -- Binance HTTP 451 (geo/legal, 2026-11-16) and
+CBOE's Cloudflare 403 on delayed quotes (~2026-11-20) -- fixed via
+PR #26 (cb_premium -> Binance's public mirror) and PR #27 (CBOE
+Referer merge in the Http seam), both owner-merged 2026-12-26, plus
+PR #28 (funding_basis -> OKX BTC-USDT-SWAP, owner-ruled "as
+recommended"); production deploy of the round pending (owner: rake
+deploy). Phase 15 slate presented 2026-12-26, awaiting owner
+adoption; the two weight-0 modules' 120-day graduation/kill evidence
+completes ~2026-12-29. Queue items are Q-n (P reserved for phases);
+skuld slices S-C..S-H in .docs/SKULD-PLAN.md (S-C the
+arc-continuation candidate, S-B resolutions accruing since
+~2026-10-19). Active owner items live in .docs/DECISION-REGISTER.md.
+SHADOW-FIRST stands: verdict-affecting changes ship report-only and
+flip only on owner rulings (Golden Rule 4). Design sign-off before
+any PR leaves draft (owner ruling 2026-08-29). BTCo stays FROZEN
+(2026-08-10 ruling). Production agents run the live clone + data
+home under ~/Library/Application Support/mimir. Delegation economy
+binds: sub-fable tier tags in plan docs are actually dispatched to
+subagents. Visual work follows .claude/skills/mimir-design; deploys
+and launchd changes are HUMAN actions. Update this line at each gate.

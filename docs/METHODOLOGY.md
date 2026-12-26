@@ -94,7 +94,7 @@ months).
 | module (wt) | measures | +1 when | -1 when |
 |---|---|---|---|
 | `etf_flows` (3) | US spot-ETF net flows, 5d vs prior 5d (farside -> archive.org snapshot -> CoinGlass, first source with >=10 rows) | net 5d inflow, or outflow shrunk >50% | outflow steady/accelerating (>=90% of prior) |
-| `funding_basis` (2) | Binance perp funding, 7d avg (contrarian) | <= -0.010%/8h: crowded shorts = squeeze fuel | >= +0.010%/8h: crowded longs |
+| `funding_basis` (2) | OKX perp funding (BTC-USDT-SWAP; Binance retired 2026-12 after its geo-block), 7d avg (contrarian) | <= -0.010%/8h: crowded shorts = squeeze fuel | >= +0.010%/8h: crowded longs |
 | `cb_premium` (2) | Coinbase vs Binance spot premium | >= +10 bps: US institutional bid | <= -10 bps: US distribution |
 | `macro` (2) | Fed net liquidity (WALCL - TGA - RRP) and 10y real yield, ~4w deltas (FRED) | liquidity rising AND real yields falling | liquidity falling AND yields rising |
 | `hash_ribbons` (1) | miner capitulation, 30d vs 60d hashrate SMA | recovery cross within last 14d (the classic buy signal) | 30d < 60d: capitulation in progress |
@@ -128,7 +128,7 @@ the live evidence trail. Per-module honesty:
 | module | replay source | depth | fidelity |
 |---|---|---|---|
 | `etf_flows` | Coinglass flow-history | ~677d (to 2024-01) | honest; always the Coinglass leg (HTML has no dated past), `source` says so |
-| `funding_basis` | Binance funding history | ~500 8h rows (~5.5mo) -- the family's floor, and the default backfill start | honest for the scored 7d avg; the unscored now-rate + Deribit basis context are skipped |
+| `funding_basis` | OKX funding history | ~100 8h rows (~33d) -- the family's floor, and the default backfill start (the retired Binance source served ~500) | honest for the scored 7d avg; the unscored now-rate + Deribit basis context are skipped |
 | `cb_premium` | Coinglass premium index | ~1000d | PROXY: their composite leg, not our Binance one -- direction-consistent, not identical; headline says `replay-proxy` |
 | `macro` | FRED (revised) | full | REVISED series as published today, not the vintage a live run saw; direction usually survives revision, levels can move (ALFRED vintages would be fully honest at ~4 queries per replayed day -- documented, not default) |
 | `hash_ribbons` | mempool hashrate/all | to 2009 | honest; difficulty-adjustment context skipped (unscored) |

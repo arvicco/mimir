@@ -65,14 +65,17 @@ module BTC
         marker: 'CapMVRVCur',
         url: -> { CM + '?assets=btc&metrics=CapMVRVCur,PriceUSD&frequency=1d&page_size=5&start_time=' + (Time.now.utc - 10 * 86_400).strftime('%Y-%m-%d') },
         check: ->(b) { d = JSON.parse(b).fetch('data'); !d.empty? && d.last['CapMVRVCur'].to_f > 0 } },
-      { name: 'binance funding', src: 'scripts/scenario/funding_basis.rb',
-        marker: 'fapi.binance.com/fapi/v1/fundingRate',
-        url: 'https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=3',
-        check: ->(b) { r = JSON.parse(b); r.is_a?(Array) && r.first.key?('fundingRate') } },
-      { name: 'binance premium', src: 'scripts/scenario/funding_basis.rb',
-        marker: 'fapi/v1/premiumIndex',
-        url: 'https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT',
-        check: ->(b) { JSON.parse(b).key?('lastFundingRate') } },
+      # OKX replaced Binance as the funding source: fapi.binance.com has
+      # answered HTTP 451 (geo/legal block) since 2026-11-16 and has no
+      # public mirror for futures.
+      { name: 'okx funding hist', src: 'scripts/scenario/funding_basis.rb',
+        marker: 'www.okx.com/api/v5/public/funding-rate-history',
+        url: 'https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=3',
+        check: ->(b) { j = JSON.parse(b); j['code'] == '0' && j.fetch('data').first.key?('fundingRate') } },
+      { name: 'okx funding now', src: 'scripts/scenario/funding_basis.rb',
+        marker: 'public/funding-rate?instId=BTC-USDT-SWAP',
+        url: 'https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP',
+        check: ->(b) { !JSON.parse(b).dig('data', 0, 'fundingRate').nil? } },
       # M14-6: cb_premium's spot leg -- hard-coded but never registered
       # (found by the unregistered-host sweep).
       { name: 'binance spot', src: 'scripts/scenario/cb_premium.rb',
