@@ -94,10 +94,14 @@ class TestScenarioReplayContract < Minitest::Test
   end
 
   # funding: the recorded 21-row fixture serves the replay path too (the
-  # limit=1000 URL matches the same fragment); the basis/now-rate extras
-  # are honestly skipped.
+  # limit=100 URL matches the same fragment); the basis/now-rate extras
+  # are honestly skipped. The replay date is derived from the fixture's
+  # newest row so re-recording the fixture never empties the window
+  # (truncate_ms keeps only rows BEFORE the as-of date).
   def test_funding_replay_skips_now_rate_and_basis
-    j = replay_json('funding_basis', '2026-07-04')
+    rows = JSON.parse(File.read(File.join(ROOT, 'test/fixtures/okx_funding.json')))['data']
+    day  = Time.at(rows.map { |r| r['fundingTime'].to_i }.max / 1000 + 86_400).utc.strftime('%Y-%m-%d')
+    j = replay_json('funding_basis', day)
     assert_equal 'funding', j['name']
     assert_match(/basis n\/a/, j['headline'], 'no dated basis exists -- skipped')
     assert_includes [-1, 0, 1], j['score']

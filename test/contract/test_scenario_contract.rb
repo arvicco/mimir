@@ -20,7 +20,7 @@ class TestScenarioContract < Minitest::Test
   #                 optional extra keys in the success shape]
   MODULES = {
     'etf_flows'     => ['etf_flows',    'farside',        %w[as_of last_5_days_usd_m source]],
-    'funding_basis' => ['funding',      'fapi.binance',   %w[note]], # note only when basis < 0
+    'funding_basis' => ['funding',      'okx.com',        %w[note]], # note only when basis < 0
     'cb_premium'    => ['cb_premium',   'coinbase',       []],
     'hash_ribbons'  => ['hash_ribbons', 'mempool',        []],
     'onchain_value' => ['onchain',      'coinmetrics',    []],
@@ -224,7 +224,7 @@ class TestScenarioContract < Minitest::Test
   def test_history_line_blind_when_all_modules_unavailable
     # coinglass denies BOTH etf_flows' keyed fallback and positioning's five
     # endpoints, so with the fake key set every scored module fails soft.
-    deny = %w[farside fapi.binance coinbase mempool coinmetrics llama.fi
+    deny = %w[farside okx.com coinbase mempool coinmetrics llama.fi
               stlouisfed coinglass].join(',')
     line = history_line(deny: deny)
     assert_equal true, line['blind']

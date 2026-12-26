@@ -213,21 +213,21 @@ module BTC
 
           format('%d rows, PriceUSD %.2f, MVRV %.3f', data.size, price, mvrv)
         } },
-      { file: 'binance_funding.json',
-        url: 'https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=21',
+      { file: 'okx_funding.json',
+        url: 'https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=21',
         stat: lambda { |b|
-          rows = JSON.parse(b).to_a
+          rows = JSON.parse(b)['data'].to_a
           raise "only #{rows.size} rows (need >= 10)" if rows.size < 10
 
           format('%d rows', rows.size)
         } },
-      { file: 'binance_premium.json',
-        url: 'https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT',
+      { file: 'okx_funding_now.json',
+        url: 'https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP',
         stat: lambda { |b|
-          rate = JSON.parse(b)['lastFundingRate']
-          raise 'no lastFundingRate' if rate.nil? || rate.to_s.empty?
+          rate = JSON.parse(b).dig('data', 0, 'fundingRate')
+          raise 'no fundingRate' if rate.nil? || rate.to_s.empty?
 
-          format('lastFundingRate %s', rate)
+          format('fundingRate %s', rate)
         } },
       { file: 'binance_spot.json', # cb_premium's spot leg was missing
         url: 'https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCUSDT',

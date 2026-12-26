@@ -1,7 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 #
-# funding_basis.rb -- perp funding (Binance BTCUSDT) plus annualized basis
+# funding_basis.rb -- perp funding (OKX BTC-USDT-SWAP) plus annualized basis
 # of the nearest dated Deribit future. Contrarian positioning gauge:
 #
 #   score +1  7d avg funding <= -0.010%/8h (crowded shorts = squeeze fuel)
@@ -21,22 +21,31 @@ require_relative '../../lib/btc/deribit'
 
 NAME = 'funding'
 
-# Replay (M12-1): Binance serves ~500 dated 8h funding rows (~5.5 months
-# -- the SHALLOWEST replay depth in the family, a replay-fidelity caveat). Under
-# --as-of the 21-row window is the last 21 complete-day rows before the
+# Source: OKX (USDT-margined perp, same instrument class, 8h cadence and
+# rate scale as the Binance BTCUSDT series the thresholds were tuned on;
+# Binance's api/fapi hosts have answered HTTP 451 -- geo/legal block --
+# since 2026-11-16, with no public mirror for futures). OKX wraps rows
+# in a {code, msg, data} envelope, newest-first, so rows are re-sorted
+# ascending before the window is cut.
+#
+# Replay (M12-1): OKX serves at most 100 dated 8h funding rows per call
+# (~33 days -- the SHALLOWEST replay depth in the family, a
+# replay-fidelity caveat; the retired Binance source served ~500). Under
+# --as-of the 21-row window is the last 21 complete rows before the
 # replay date; the live now-rate and the Deribit basis context (now-data,
 # no dated past) are honestly skipped.
 begin
-  limit = Scenario.replay? ? 1000 : 21
-  url   = "https://fapi.binance.com/fapi/v1/fundingRate?symbol=BTCUSDT&limit=#{limit}"
-  hist  = if Scenario.replay?
+  limit = Scenario.replay? ? 100 : 21
+  url   = "https://www.okx.com/api/v5/public/funding-rate-history?instId=BTC-USDT-SWAP&limit=#{limit}"
+  raw   = if Scenario.replay?
             require_relative '../../lib/btc/source_cache'
-            BTC::SourceCache.fetch_json('binance_funding_hist', url, ttl: 86_400)['data']
+            BTC::SourceCache.fetch_json('okx_funding_hist', url, ttl: 86_400)['data']
           else
             Scenario.get_json(url)
           end
+  hist  = raw['data'].to_a.sort_by { |r| r['fundingTime'].to_i }
   hist  = Scenario.truncate_ms(hist, 'fundingTime').last(21)
-  cur   = Scenario.replay? ? nil : Scenario.get_json('https://fapi.binance.com/fapi/v1/premiumIndex?symbol=BTCUSDT')
+  cur   = Scenario.replay? ? nil : Scenario.get_json('https://www.okx.com/api/v5/public/funding-rate?instId=BTC-USDT-SWAP')
 rescue StandardError => e
   Scenario.fail_soft(NAME, e.message)
 end
@@ -44,7 +53,7 @@ end
 rates = hist.map { |h| h['fundingRate'].to_f }
 Scenario.fail_soft(NAME, 'no funding history') if rates.empty?
 avg7  = rates.inject(:+) / rates.size
-now_r = cur ? cur['lastFundingRate'].to_f : rates.last
+now_r = (cur && cur.dig('data', 0, 'fundingRate') || rates.last).to_f
 
 basis = nil
 begin

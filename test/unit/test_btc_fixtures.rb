@@ -34,8 +34,11 @@ class TestBtcFixtures < Minitest::Test
                     { 'option' => 'IBIT361218C00200000', 'iv' => 0.5, 'gamma' => 0.01, 'open_interest' => 0 }] }),
     'metrics=PriceUSD'   => '{"data":[{"PriceUSD":"62000"}],"next_page_url":"x"}',
     'metrics=CapMVRVCur' => '{"data":[{"CapMVRVCur":"1.18","PriceUSD":"62000"}],"next_page_url":"x"}',
-    'fundingRate'        => JSON.generate((1..21).map { { 'fundingRate' => '0.0001' } }),
-    'premiumIndex'       => '{"lastFundingRate":"0.0001"}',
+    # fragment order matters: funding-rate-history must precede the bare
+    # public/funding-rate fragment (a substring of it).
+    'funding-rate-history' => JSON.generate('code' => '0', 'msg' => '',
+                                            'data' => (1..21).map { { 'fundingRate' => '0.0001', 'fundingTime' => '1766736000000' } }),
+    'public/funding-rate'  => '{"code":"0","msg":"","data":[{"fundingRate":"0.0001"}]}',
     'ticker/price'       => '{"symbol":"BTCUSDT","price":"62000.00"}',
     'BTC-USD/ticker'     => '{"price":"62000.0"}',
     'hashrate/6m'        => JSON.generate('hashrates' => (1..200).map { |i| { 'avgHashrate' => i } },
