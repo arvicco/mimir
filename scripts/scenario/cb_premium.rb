@@ -42,7 +42,10 @@ if Scenario.replay?
 else
   begin
     cb = Scenario.get_json('https://api.exchange.coinbase.com/products/BTC-USD/ticker')['price'].to_f
-    bn = Scenario.get_json('https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT')['price'].to_f
+    # data-api.binance.vision = Binance's official public market-data
+    # mirror (same payload); api.binance.com has answered HTTP 451
+    # (geo/legal block) since 2026-11-16.
+    bn = Scenario.get_json('https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCUSDT')['price'].to_f
   rescue StandardError => e
     Scenario.fail_soft(NAME, e.message)
   end

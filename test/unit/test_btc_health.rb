@@ -383,6 +383,9 @@ def test_malformed_lambda_url_never_leaks_its_secret
 end
 
   def test_real_registry_covers_cb_premium_spot_leg
-    assert_includes BTC::Health.registered_hosts, 'api.binance.com'
+    # data-api.binance.vision: Binance's official public market-data
+    # mirror -- api.binance.com began answering HTTP 451 (geo/legal
+    # block) on 2026-11-16; the mirror serves the identical payload.
+    assert_includes BTC::Health.registered_hosts, 'data-api.binance.vision'
   end
 end

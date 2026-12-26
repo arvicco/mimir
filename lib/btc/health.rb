@@ -76,8 +76,8 @@ module BTC
       # M14-6: cb_premium's spot leg -- hard-coded but never registered
       # (found by the unregistered-host sweep).
       { name: 'binance spot', src: 'scripts/scenario/cb_premium.rb',
-        marker: 'api.binance.com/api/v3/ticker/price',
-        url: 'https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT',
+        marker: 'data-api.binance.vision/api/v3/ticker/price',
+        url: 'https://data-api.binance.vision/api/v3/ticker/price?symbol=BTCUSDT',
         check: ->(b) { JSON.parse(b)['price'].to_f > 0 } },
       { name: 'coinbase ticker', src: 'scripts/scenario/cb_premium.rb',
         marker: 'api.exchange.coinbase.com/products/BTC-USD/ticker',
